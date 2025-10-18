@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Neon Pong</title>
+    <style>
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background-color: #1a1a2e;
+            color: #e0e0e0;
+            overflow: hidden; /* Prevent scrollbars */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        canvas {
+            background-color: #0f0f1e;
+            display: block;
+            border-radius: 0.5rem;
+            box-shadow: 
+                0 0 10px #fff,
+                0 0 20px #fff,
+                0 0 30px #e60073,
+                0 0 40px #e60073,
+                0 0 50px #e60073,
+                0 0 60px #e60073,
+                0 0 70px #e60073;
+            cursor: none;
+        }
+        .text-glow {
+            text-shadow: 0 0 5px #fff, 0 0 10px #00ffff, 0 0 15px #00ffff;
+        }
+        .difficulty-btn {
+            background-color: transparent;
+            border: 2px solid #00ffff;
+            color: #00ffff;
+            padding: 0.75rem 1.5rem;
+            font-size: 1rem;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 0 10px #00ffff;
+            border-radius: 0.25rem;
+        }
+        .difficulty-btn:hover {
+            background-color: #00ffff;
+            color: #1a1a2e;
+            box-shadow: 0 0 20px #00ffff, 0 0 30px #00ffff;
+        }
+
+        /* Standalone styles replacing Tailwind */
+        h1 {
+            font-size: 2.25rem;
+            margin-bottom: 1rem;
+        }
+        #score {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 64rem;
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            padding-left: 0.5rem;
+            padding-right: 0.5rem;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 64rem;
+            aspect-ratio: 4 / 3;
+        }
+        .overlay {
+            position: absolute;
+            top: 0; right: 0; bottom: 0; left: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 1rem;
+        }
+        #startMessage > p {
+            font-size: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        #startMessage > div {
+            display: flex;
+            flex-direction: column;
+        }
+        #startMessage > div > button:not(:last-child) {
+            margin-bottom: 1rem;
+        }
+        #gameOverMessage {
+             display: none;
+             cursor: pointer;
+        }
+        #gameOverMessage > p:first-child {
+            font-size: 1.875rem;
+            margin-bottom: 1rem;
+        }
+        #gameOverMessage > p:last-child {
+            font-size: 1.125rem;
+        }
+        @keyframes pulse {
+            50% { opacity: .5; }
+        }
+        .animate-pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        /* Responsive adjustments */
+        @media (min-width: 640px) {
+            h1 { font-size: 3.75rem; }
+            #score { font-size: 2.25rem; }
+            #startMessage > p { font-size: 2.25rem; }
+            #startMessage > div {
+                flex-direction: row;
+            }
+             #startMessage > div > button:not(:last-child) {
+                margin-bottom: 0;
+                margin-right: 1rem;
+            }
+            #gameOverMessage > p:first-child { font-size: 3rem; }
+            #gameOverMessage > p:last-child { font-size: 1.5rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <h1 class="text-glow">NEON PONG</h1>
+    <div id="score">
+        <span id="playerScore" class="text-glow">0</span>
+        <span id="cpuScore" class="text-glow">0</span>
+    </div>
+
+    <div id="game-container">
+         <canvas id="pongCanvas"></canvas>
+         <div id="startMessage" class="overlay">
+            <p class="text-glow">Select Difficulty</p>
+            <div>
+                <button id="easyBtn" class="difficulty-btn">Easy</button>
+                <button id="mediumBtn" class="difficulty-btn">Medium</button>
+                <button id="hardBtn" class="difficulty-btn">Hard</button>
+            </div>
+        </div>
+        <div id="gameOverMessage" class="overlay">
+            <p id="winner" class="text-glow"></p>
+            <p class="text-glow animate-pulse">Click to Play Again</p>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('pongCanvas');
+        const ctx = canvas.getContext('2d');
+        const gameContainer = document.getElementById('game-container');
+
+        const playerScoreElem = document.getElementById('playerScore');
+        const cpuScoreElem = document.getElementById('cpuScore');
+        const startMessage = document.getElementById('startMessage');
+        const gameOverMessage = document.getElementById('gameOverMessage');
+        const winnerMessage = document.getElementById('winner');
+
+        // --- Difficulty Buttons ---
+        const easyBtn = document.getElementById('easyBtn');
+        const mediumBtn = document.getElementById('mediumBtn');
+        const hardBtn = document.getElementById('hardBtn');
+        
+        // --- Game Constants ---
+        const PADDLE_WIDTH = 15;
+        const PADDLE_HEIGHT = 120;
+        const BALL_RADIUS = 12;
+        const WINNING_SCORE = 5;
+
+        // --- Game State ---
+        let ball, player, cpu;
+        let gameStarted = false;
+        let gameOver = false;
+        let cpuSpeed = 0.1; // Default difficulty
+
+        // --- Sound functions removed for standalone operation ---
+
+        function initializeGameObjects() {
+            // Player Paddle
+            player = {
+                x: 10,
+                y: canvas.height / 2 - PADDLE_HEIGHT / 2,
+                width: PADDLE_WIDTH,
+                height: PADDLE_HEIGHT,
+                color: '#00ffff',
+                score: 0
+            };
+
+            // CPU Paddle
+            cpu = {
+                x: canvas.width - PADDLE_WIDTH - 10,
+                y: canvas.height / 2 - PADDLE_HEIGHT / 2,
+                width: PADDLE_WIDTH,
+                height: PADDLE_HEIGHT,
+                color: '#ff00ff',
+                score: 0
+            };
+
+            // Ball
+            ball = {
+                x: canvas.width / 2,
+                y: canvas.height / 2,
+                radius: BALL_RADIUS,
+                speed: 7,
+                velocityX: 5 * (Math.random() > 0.5 ? 1 : -1), // Random initial horizontal direction
+                velocityY: 5 * (Math.random() > 0.5 ? 1 : -1), // Random initial vertical direction
+                color: '#ffffff'
+            };
+            updateScores();
+        }
+
+
+        // --- Drawing Functions ---
+        function drawRect(x, y, w, h, color) {
+            ctx.fillStyle = color;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 20;
+            ctx.fillRect(x, y, w, h);
+        }
+
+        function drawCircle(x, y, r, color) {
+            ctx.fillStyle = color;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 20;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2, false);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawNet() {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 4;
+            ctx.setLineDash([20, 15]); // Dashed line
+            ctx.shadowColor = '#ffffff';
+            ctx.shadowBlur = 10;
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.stroke();
+            ctx.shadowBlur = 0; // Reset shadow for next draws
+            ctx.setLineDash([]); // Reset line dash
+        }
+
+        function render() {
+            // Clear canvas with a semi-transparent black for a motion blur effect
+            ctx.fillStyle = 'rgba(15, 15, 30, 0.4)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Reset shadow settings for each frame
+            ctx.shadowBlur = 0;
+            ctx.shadowColor = 'transparent';
+
+            drawNet();
+            drawRect(player.x, player.y, player.width, player.height, player.color);
+            drawRect(cpu.x, cpu.y, cpu.width, cpu.height, cpu.color);
+            drawCircle(ball.x, ball.y, ball.radius, ball.color);
+        }
+
+        // --- Game Logic ---
+        function update() {
+            if (!gameStarted || gameOver) return;
+
+            // Move ball
+            ball.x += ball.velocityX;
+            ball.y += ball.velocityY;
+
+            // CPU AI movement (simple AI that follows the ball)
+            let targetY = ball.y - cpu.height / 2;
+            cpu.y += (targetY - cpu.y) * cpuSpeed; // The cpuSpeed factor determines AI difficulty
+
+            // Clamp CPU paddle position to prevent it from going off-screen
+            if (cpu.y < 0) {
+                cpu.y = 0;
+            } else if (cpu.y + cpu.height > canvas.height) {
+                cpu.y = canvas.height - cpu.height;
+            }
+
+            // Wall collision (top/bottom)
+            if (ball.y + ball.radius > canvas.height || ball.y - ball.radius < 0) {
+                ball.velocityY = -ball.velocityY;
+                // wallSound();
+            }
+
+            // Paddle collision
+            let paddle = (ball.x < canvas.width / 2) ? player : cpu;
+            if (collision(ball, paddle)) {
+                // hitSound();
+                let collidePoint = (ball.y - (paddle.y + paddle.height / 2));
+                collidePoint = collidePoint / (paddle.height / 2); // Normalize to -1 to 1
+
+                let angleRad = (Math.PI / 4) * collidePoint; // Max bounce angle: 45 degrees
+
+                let direction = (ball.x < canvas.width / 2) ? 1 : -1;
+                ball.velocityX = direction * ball.speed * Math.cos(angleRad);
+                ball.velocityY = ball.speed * Math.sin(angleRad);
+                
+                // Increase speed slightly on each hit
+                ball.speed += 0.2;
+
+                // --- BUG FIX: Reposition ball to prevent getting stuck inside paddle ---
+                if (direction === 1) { // Ball hit player paddle
+                    ball.x = player.x + player.width + ball.radius;
+                } else { // Ball hit CPU paddle
+                    ball.x = cpu.x - ball.radius;
+                }
+            }
+
+            // Score points
+            if (ball.x - ball.radius < 0) {
+                // CPU scores
+                cpu.score++;
+                // scoreSound();
+                resetBall();
+            } else if (ball.x + ball.radius > canvas.width) {
+                // Player scores
+                player.score++;
+                // scoreSound();
+                resetBall();
+            }
+            updateScores();
+            checkWin();
+        }
+
+        function collision(b, p) {
+            b.top = b.y - b.radius;
+            b.bottom = b.y + b.radius;
+            b.left = b.x - b.radius;
+            b.right = b.x + b.radius;
+
+            p.top = p.y;
+            p.bottom = p.y + p.height;
+            p.left = p.x;
+            p.right = p.x + p.width;
+
+            return b.right > p.left && b.top < p.bottom && b.left < p.right && b.bottom > p.top;
+        }
+
+        function resetBall() {
+            ball.x = canvas.width / 2;
+            ball.y = canvas.height / 2;
+            ball.speed = 7;
+            ball.velocityX = 5 * (ball.velocityX > 0 ? -1 : 1); // Reverse direction
+            ball.velocityY = 5 * (Math.random() > 0.5 ? 1 : -1);
+        }
+
+        function updateScores() {
+            playerScoreElem.textContent = player.score;
+            cpuScoreElem.textContent = cpu.score;
+        }
+        
+        function checkWin() {
+            if (player.score >= WINNING_SCORE) {
+                endGame("Player Wins!");
+            } else if (cpu.score >= WINNING_SCORE) {
+                endGame("CPU Wins!");
+            }
+        }
+        
+        function endGame(winner) {
+            gameOver = true;
+            winnerMessage.textContent = winner;
+            gameOverMessage.style.display = 'flex';
+            // if (winner === "Player Wins!") {
+            //     winSound();
+            // }
+        }
+
+        function startGame() {
+            gameStarted = true;
+            gameOver = false;
+            startMessage.style.display = 'none';
+            gameOverMessage.style.display = 'none';
+            initializeGameObjects();
+        }
+
+        // --- Game Loop ---
+        function gameLoop() {
+            update();
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- Event Listeners ---
+        function handleMouseMove(evt) {
+            if (!gameStarted) return;
+            let rect = canvas.getBoundingClientRect();
+            // Scale mouse position to canvas coordinates
+            let scaleY = canvas.height / rect.height;
+            let mouseY = (evt.clientY - rect.top) * scaleY;
+            
+            player.y = mouseY - player.height / 2;
+
+            // Clamp paddle position within canvas
+            if (player.y < 0) {
+                player.y = 0;
+            }
+            if (player.y + player.height > canvas.height) {
+                player.y = canvas.height - player.height;
+            }
+        }
+        
+        function resizeCanvas() {
+            const containerRect = gameContainer.getBoundingClientRect();
+            canvas.width = containerRect.width;
+            canvas.height = containerRect.height;
+            // Re-initialize objects if a game is not active, otherwise just render
+             if(!gameStarted) {
+                initializeGameObjects();
+                render();
+            }
+        }
+
+
+        // Initialize
+        window.addEventListener('resize', resizeCanvas);
+        document.addEventListener('mousemove', handleMouseMove);
+
+        easyBtn.addEventListener('click', () => {
+            cpuSpeed = 0.04;
+            startGame();
+        });
+        mediumBtn.addEventListener('click', () => {
+            cpuSpeed = 0.07;
+            startGame();
+        });
+        hardBtn.addEventListener('click', () => {
+            cpuSpeed = 0.1;
+            startGame();
+        });
+
+        gameOverMessage.addEventListener('click', () => {
+            gameStarted = false;
+            gameOver = false;
+            gameOverMessage.style.display = 'none';
+            startMessage.style.display = 'flex';
+            initializeGameObjects(); // Resets ball and paddles
+            render(); // Redraw to show the reset state
+        });
+        
+        // Initial setup
+        resizeCanvas();
+        requestAnimationFrame(gameLoop);
+
+    </script>
+</body>
+</html>
